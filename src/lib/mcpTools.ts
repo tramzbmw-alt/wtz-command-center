@@ -64,6 +64,12 @@ const TOOL_MAP: Array<{
     label: "Recent Quotes",
     project: "weetramz",
   },
+  {
+    keywords: ["revenue", "how much did we make", "how much have we made", "earnings", "income", "what did we make", "total revenue", "monthly revenue", "january revenue", "february revenue", "march revenue", "april revenue", "may revenue", "june revenue", "july revenue", "august revenue", "september revenue", "october revenue", "november revenue", "december revenue", "first quarter", "second quarter", "third quarter", "fourth quarter", "q1", "q2", "q3", "q4", "year to date", "ytd"],
+    tool: "wtz_get_revenue",
+    label: "WeeTramz Revenue",
+    project: "weetramz",
+  },
 ];
 
 export async function fetchMcpContext(prompt: string): Promise<string> {
