@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { WTZ_SYNTHESIS_PROMPT } from "@/lib/systemPrompts";
+import { ALLOWED_CLAUDE_MODELS, CLAUDE_DEFAULT_MODEL } from "@/lib/models";
 
 export async function POST(req: NextRequest) {
-  const { prompt, claudeResponse, chatgptResponse } = await req.json();
+  const { prompt, claudeResponse, chatgptResponse, model } = await req.json();
 
   if (!prompt || !claudeResponse || !chatgptResponse) {
     return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
@@ -32,7 +33,7 @@ ${chatgptResponse}`;
       "anthropic-version": "2023-06-01",
     },
     body: JSON.stringify({
-      model: "claude-sonnet-4-5",
+      model: ALLOWED_CLAUDE_MODELS.includes(model) ? model : CLAUDE_DEFAULT_MODEL,
       max_tokens: 1500,
       system: WTZ_SYNTHESIS_PROMPT,
       messages: [{ role: "user", content: userMessage }],

@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { WTZ_SYSTEM_PROMPT } from "@/lib/systemPrompts";
 import { fetchMcpContext } from "@/lib/mcpTools";
+import { ALLOWED_CLAUDE_MODELS, CLAUDE_DEFAULT_MODEL } from "@/lib/models";
 
 export async function POST(req: NextRequest) {
-  const { prompt, systemPrompt } = await req.json();
+  const { prompt, systemPrompt, model } = await req.json();
 
   if (!prompt || typeof prompt !== "string") {
     return NextResponse.json({ error: "Missing prompt" }, { status: 400 });
@@ -29,7 +30,7 @@ export async function POST(req: NextRequest) {
       "anthropic-version": "2023-06-01",
     },
     body: JSON.stringify({
-      model: "claude-sonnet-4-5",
+      model: ALLOWED_CLAUDE_MODELS.includes(model) ? model : CLAUDE_DEFAULT_MODEL,
       max_tokens: 1024,
       system: finalSystem,
       messages: [{ role: "user", content: prompt }],
