@@ -199,14 +199,12 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt: p, model: claudeModel }),
       });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error ?? `HTTP ${res.status}`);
-      }
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+      if (data.error) throw new Error(data.error);
       return {
         status: "done",
-        text: data.text,
+        text: data.text ?? "",
         inputTokens: data.usage?.input_tokens ?? 0,
         outputTokens: data.usage?.output_tokens ?? 0,
       };
@@ -254,11 +252,9 @@ export default function Home() {
           model: claudeModel,
         }),
       });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error ?? `HTTP ${res.status}`);
-      }
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+      if (data.error) throw new Error(data.error);
       return { status: "done", synthesis: data.synthesis, takeaways: data.takeaways ?? [] };
     } catch (e) {
       return { status: "done", synthesis: `Error: ${(e as Error).message}`, takeaways: [] };

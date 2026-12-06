@@ -49,7 +49,10 @@ ${chatgptResponse}`;
   }
 
   const data = await anthropicRes.json();
-  const text: string = data.content?.[0]?.text ?? "";
+  const textBlock = (data.content ?? []).find(
+    (b: { type: string; text?: string }) => b.type === "text"
+  );
+  const text: string = textBlock?.text ?? "";
 
   // Extract <takeaways>[...]</takeaways> and the synthesis before it
   const takeawaysMatch = text.match(/<takeaways>([\s\S]*?)<\/takeaways>/);

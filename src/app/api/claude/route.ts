@@ -46,7 +46,19 @@ export async function POST(req: NextRequest) {
   }
 
   const data = await anthropicRes.json();
-  const text: string = data.content?.[0]?.text ?? "";
+  // Some models prepend a thinking block; find the first text-type block explicitly.
+  const textBlock = (data.content ?? []).find(
+    (b: { type: string; text?: string }) => b.type === "text"
+  );
+  const text: string = textBlock?.text ?? "";
+
+  if (!text) {
+    const types = (data.content ?? []).map((b: { type: string }) => b.type).join(", ");
+    return NextResponse.json(
+      { error: `Anthropic returned no text content (block types: ${types || "none"})` },
+      { status: 502 }
+    );
+  }
 
   return NextResponse.json({ text, usage: data.usage });
 }
