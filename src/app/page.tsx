@@ -2,6 +2,13 @@
 
 import { useState, useEffect } from "react";
 import { CLAUDE_MODELS, CLAUDE_DEFAULT_MODEL, ALLOWED_CLAUDE_MODELS } from "@/lib/models";
+import {
+  type HistoryEntry,
+  addEntry as addHistoryEntry,
+  getEntries as getHistoryEntries,
+  deleteEntry as deleteHistoryEntry,
+  clearEntries as clearHistoryEntries,
+} from "@/lib/history";
 
 function NavIcon({ d, d2 }: { d: string; d2?: string }) {
   return (
@@ -154,6 +161,16 @@ export default function Home() {
   const [dataSourcesOpen, setDataSourcesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [claudeModel, setClaudeModel] = useState("claude-sonnet-5-5");
+  const [view, setView] = useState<"chat" | "history">("chat");
+  const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>([]);
+  const [selectedEntry, setSelectedEntry] = useState<HistoryEntry | null>(null);
+  const [historySearch, setHistorySearch] = useState("");
+  const [clearConfirming, setClearConfirming] = useState(false);
+  const [copiedHistoryKey, setCopiedHistoryKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    setHistoryEntries(getHistoryEntries());
+  }, []);
 
   useEffect(() => {
     const saved = localStorage.getItem("wtz-claude-model");
@@ -266,16 +283,36 @@ export default function Home() {
 
     if (mode === "claude") {
       setClaudeRes({ status: "loading" });
-      setClaudeRes(await fetchClaude(prompt));
+      const result = await fetchClaude(prompt);
+      setClaudeRes(result);
+      if (result.status === "done") {
+        const entry = addHistoryEntry({ mode, prompt, model: claudeModel, claudeText: result.text });
+        setHistoryEntries((prev) => [entry, ...prev].slice(0, 200));
+      }
     } else if (mode === "chatgpt") {
       setChatgptRes({ status: "loading" });
-      setChatgptRes(await fetchChatGPT(prompt));
+      const result = await fetchChatGPT(prompt);
+      setChatgptRes(result);
+      if (result.status === "done") {
+        const entry = addHistoryEntry({ mode, prompt, model: claudeModel, chatgptText: result.text });
+        setHistoryEntries((prev) => [entry, ...prev].slice(0, 200));
+      }
     } else if (mode === "compare") {
       setClaudeRes({ status: "loading" });
       setChatgptRes({ status: "loading" });
       const [c, g] = await Promise.all([fetchClaude(prompt), fetchChatGPT(prompt)]);
       setClaudeRes(c);
       setChatgptRes(g);
+      if (c.status === "done" || g.status === "done") {
+        const entry = addHistoryEntry({
+          mode,
+          prompt,
+          model: claudeModel,
+          claudeText: c.status === "done" ? c.text : undefined,
+          chatgptText: g.status === "done" ? g.text : undefined,
+        });
+        setHistoryEntries((prev) => [entry, ...prev].slice(0, 200));
+      }
     } else {
       // collaborate — phase 1: both models in parallel
       setClaudeRes({ status: "loading" });
@@ -285,6 +322,7 @@ export default function Home() {
       setClaudeRes(c);
       setChatgptRes(g);
       // phase 2: synthesize (skip if either errored)
+      let collabResult: CollaborateState = COLLAB_IDLE;
       if (
         c.status === "done" &&
         g.status === "done" &&
@@ -292,7 +330,19 @@ export default function Home() {
         !g.text.startsWith("Error:")
       ) {
         setCollaborateRes({ status: "loading" });
-        setCollaborateRes(await fetchCollaborate(prompt, c.text, g.text));
+        collabResult = await fetchCollaborate(prompt, c.text, g.text);
+        setCollaborateRes(collabResult);
+      }
+      if (c.status === "done" || g.status === "done") {
+        const entry = addHistoryEntry({
+          mode,
+          prompt,
+          model: claudeModel,
+          claudeText: c.status === "done" ? c.text : undefined,
+          chatgptText: g.status === "done" ? g.text : undefined,
+          collaborateSynthesis: collabResult.status === "done" ? collabResult.synthesis : undefined,
+        });
+        setHistoryEntries((prev) => [entry, ...prev].slice(0, 200));
       }
     }
   }
@@ -301,6 +351,43 @@ export default function Home() {
     await navigator.clipboard.writeText(text);
     setter(true);
     setTimeout(() => setter(false), 1800);
+  }
+
+  function formatTimestamp(ts: number): string {
+    const d = new Date(ts);
+    const isToday = d.toDateString() === new Date().toDateString();
+    if (isToday) return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return (
+      d.toLocaleDateString([], { month: "short", day: "numeric" }) +
+      " · " +
+      d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    );
+  }
+
+  function modeLabel(m: Mode): string {
+    if (m === "claude") return "Claude";
+    if (m === "chatgpt") return "ChatGPT";
+    if (m === "compare") return "Compare";
+    return "Collaborate";
+  }
+
+  function handleDeleteEntry(id: string) {
+    const updated = deleteHistoryEntry(id);
+    setHistoryEntries(updated);
+    if (selectedEntry?.id === id) setSelectedEntry(null);
+  }
+
+  function handleClearAll() {
+    clearHistoryEntries();
+    setHistoryEntries([]);
+    setSelectedEntry(null);
+    setClearConfirming(false);
+  }
+
+  function copyHistoryText(text: string, key: string) {
+    navigator.clipboard.writeText(text);
+    setCopiedHistoryKey(key);
+    setTimeout(() => setCopiedHistoryKey(null), 1800);
   }
 
   const btnText = (() => {
@@ -318,6 +405,11 @@ export default function Home() {
   const showClaude = mode === "claude" || mode === "compare" || mode === "collaborate";
   const showChatgpt = mode === "chatgpt" || mode === "compare" || mode === "collaborate";
   const isSideBySide = mode === "compare" || mode === "collaborate";
+  const filteredEntries = historySearch.trim()
+    ? historyEntries.filter((e) =>
+        e.prompt.toLowerCase().includes(historySearch.toLowerCase())
+      )
+    : historyEntries;
 
   return (
     <div className="dashboard">
@@ -333,7 +425,12 @@ export default function Home() {
 
         <nav className="sidebar-nav">
           <div className="nav-section-label">Main</div>
-          <div className="nav-item active" role="menuitem" aria-current="page">
+          <div
+            className={`nav-item${view === "chat" ? " active" : ""}`}
+            role="menuitem"
+            aria-current={view === "chat" ? "page" : undefined}
+            onClick={() => { setView("chat"); setSelectedEntry(null); }}
+          >
             <NavIcon d="M2.25 12.76c0 1.6 1.123 2.994 2.707 3.227 1.087.16 2.185.283 3.293.369V21l4.076-4.076a1.526 1.526 0 0 1 1.037-.443 48.282 48.282 0 0 0 5.68-.494c1.584-.233 2.707-1.626 2.707-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0 0 12 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018Z" />
             Ask AI
           </div>
@@ -355,7 +452,12 @@ export default function Home() {
             <NavIcon d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0 1 11.186 0Z" />
             Saved
           </div>
-          <div className="nav-item" role="menuitem">
+          <div
+            className={`nav-item${view === "history" ? " active" : ""}`}
+            role="menuitem"
+            aria-current={view === "history" ? "page" : undefined}
+            onClick={() => { setView("history"); setSelectedEntry(null); setClearConfirming(false); }}
+          >
             <NavIcon d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
             History
           </div>
@@ -462,13 +564,132 @@ export default function Home() {
       <div className="main-content">
         <header className="topbar">
           <div>
-            <div className="topbar-title">Ask, Compare, or Collaborate</div>
-            <div className="topbar-sub">Route your prompt to the right AI — or all of them</div>
+            <div className="topbar-title">{view === "history" ? "History" : "Ask, Compare, or Collaborate"}</div>
+            <div className="topbar-sub">{view === "history" ? "Past prompts and responses" : "Route your prompt to the right AI — or all of them"}</div>
           </div>
           <div className="avatar" title="Travis R.">TR</div>
         </header>
 
         <div className="content-scroll">
+          {view === "history" ? (
+
+            /* ── History View ── */
+            <div className="hist-view">
+              {!selectedEntry ? (
+                <>
+                  <div className="hist-toolbar">
+                    <input
+                      className="hist-search"
+                      type="search"
+                      placeholder="Search prompts…"
+                      value={historySearch}
+                      onChange={(e) => { setHistorySearch(e.target.value); setClearConfirming(false); }}
+                    />
+                    {clearConfirming ? (
+                      <div className="hist-clear-confirm">
+                        <span>Delete all {historyEntries.length} entr{historyEntries.length === 1 ? "y" : "ies"}?</span>
+                        <button className="hist-confirm-yes" onClick={handleClearAll}>Yes, clear</button>
+                        <button className="hist-confirm-cancel" onClick={() => setClearConfirming(false)}>Cancel</button>
+                      </div>
+                    ) : (
+                      <button
+                        className="hist-clear-btn"
+                        onClick={() => setClearConfirming(true)}
+                        disabled={historyEntries.length === 0}
+                      >
+                        Clear All
+                      </button>
+                    )}
+                  </div>
+
+                  {filteredEntries.length === 0 ? (
+                    <div className="hist-empty">
+                      {historySearch
+                        ? "No results match your search."
+                        : "No history yet — ask something to get started."}
+                    </div>
+                  ) : (
+                    <div className="hist-list">
+                      {filteredEntries.map((entry) => (
+                        <div key={entry.id} className="hist-entry" onClick={() => setSelectedEntry(entry)}>
+                          <div className="hist-entry-top">
+                            <span className={`hist-mode-badge hist-mode-${entry.mode}`}>{modeLabel(entry.mode)}</span>
+                            <span className="hist-entry-time">{formatTimestamp(entry.timestamp)}</span>
+                          </div>
+                          <div className="hist-entry-prompt">{entry.prompt}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="hist-detail">
+                  <div className="hist-detail-header">
+                    <button className="hist-back-btn" onClick={() => setSelectedEntry(null)}>
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M19 12H5M12 5l-7 7 7 7" />
+                      </svg>
+                      Back
+                    </button>
+                    <button className="hist-delete-btn" onClick={() => handleDeleteEntry(selectedEntry.id)}>
+                      Delete entry
+                    </button>
+                  </div>
+
+                  <div className="hist-detail-meta">
+                    <span className={`hist-mode-badge hist-mode-${selectedEntry.mode}`}>{modeLabel(selectedEntry.mode)}</span>
+                    <span className="hist-entry-time">{formatTimestamp(selectedEntry.timestamp)}</span>
+                  </div>
+
+                  <div className="hist-detail-prompt">{selectedEntry.prompt}</div>
+
+                  {selectedEntry.claudeText && (
+                    <div className="hist-response-block">
+                      <div className="hist-response-label">
+                        <span>Claude · {CLAUDE_MODELS.find((m) => m.value === selectedEntry.model)?.label ?? selectedEntry.model}</span>
+                        <button className="btn-copy" onClick={() => copyHistoryText(selectedEntry.claudeText!, selectedEntry.id + "-claude")}>
+                          <CopyIcon size={12} />
+                          {copiedHistoryKey === selectedEntry.id + "-claude" ? "Copied!" : "Copy"}
+                        </button>
+                      </div>
+                      <div className="hist-response-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(selectedEntry.claudeText) }} />
+                    </div>
+                  )}
+
+                  {selectedEntry.chatgptText && (
+                    <div className="hist-response-block">
+                      <div className="hist-response-label">
+                        <span>ChatGPT · GPT-4o</span>
+                        <button className="btn-copy" onClick={() => copyHistoryText(selectedEntry.chatgptText!, selectedEntry.id + "-chatgpt")}>
+                          <CopyIcon size={12} />
+                          {copiedHistoryKey === selectedEntry.id + "-chatgpt" ? "Copied!" : "Copy"}
+                        </button>
+                      </div>
+                      <div className="hist-response-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(selectedEntry.chatgptText) }} />
+                    </div>
+                  )}
+
+                  {selectedEntry.collaborateSynthesis && (
+                    <div className="hist-response-block">
+                      <div className="hist-response-label">
+                        <span>Collaboration Synthesis</span>
+                        <button className="btn-copy" onClick={() => copyHistoryText(selectedEntry.collaborateSynthesis!, selectedEntry.id + "-collab")}>
+                          <CopyIcon size={12} />
+                          {copiedHistoryKey === selectedEntry.id + "-collab" ? "Copied!" : "Copy"}
+                        </button>
+                      </div>
+                      <div className="hist-response-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(selectedEntry.collaborateSynthesis) }} />
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+          ) : (
+
+            /* ── Chat View ── */
+            <>
           {/* Prompt card */}
           <div className="prompt-card">
             <textarea
@@ -651,6 +872,8 @@ export default function Home() {
             </div>
           )}
 
+            </>
+          )}
         </div>
       </div>
 
