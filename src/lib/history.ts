@@ -7,6 +7,7 @@ export interface HistoryEntry {
   mode: "claude" | "chatgpt" | "compare" | "collaborate";
   prompt: string;
   model: string;
+  starred?: boolean;
   claudeText?: string;
   chatgptText?: string;
   collaborateSynthesis?: string;
@@ -27,7 +28,10 @@ export function addEntry(entry: Omit<HistoryEntry, "id" | "timestamp">): History
     timestamp: Date.now(),
     ...entry,
   };
-  const updated = [full, ...getEntries()].slice(0, MAX_ENTRIES);
+  const all = [full, ...getEntries()];
+  const starred = all.filter((e) => e.starred);
+  const unstarred = all.filter((e) => !e.starred).slice(0, Math.max(0, MAX_ENTRIES - starred.length));
+  const updated = [...starred, ...unstarred].sort((a, b) => b.timestamp - a.timestamp);
   localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
   return full;
 }
@@ -38,6 +42,17 @@ export function deleteEntry(id: string): HistoryEntry[] {
   return updated;
 }
 
+export function toggleStar(id: string): HistoryEntry[] {
+  const updated = getEntries().map((e) => e.id === id ? { ...e, starred: !e.starred } : e);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+  return updated;
+}
+
 export function clearEntries(): void {
-  localStorage.removeItem(STORAGE_KEY);
+  const starred = getEntries().filter((e) => e.starred);
+  if (starred.length > 0) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(starred));
+  } else {
+    localStorage.removeItem(STORAGE_KEY);
+  }
 }

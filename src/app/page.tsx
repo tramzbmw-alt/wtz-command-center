@@ -8,6 +8,7 @@ import {
   getEntries as getHistoryEntries,
   deleteEntry as deleteHistoryEntry,
   clearEntries as clearHistoryEntries,
+  toggleStar as toggleHistoryStar,
 } from "@/lib/history";
 
 function NavIcon({ d, d2 }: { d: string; d2?: string }) {
@@ -60,6 +61,18 @@ function ExpandIcon() {
   return (
     <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
       <path d="M1.5 1.5h4v1.5H3.56L6 5.44 4.94 6.5 2.5 4.06V6H1V1.5h.5zm12 0H9v1.5h1.94L8.5 5.44l1.06 1.06 2.44-2.44V6H13.5V1.5h-.5zM1.5 14.5H6V13H4.06l2.44-2.44-1.06-1.06L3 11.94V10H1.5v4.5zm12 0H9V13h1.94l-2.44-2.44 1.06-1.06 2.44 2.44V10H15.5v4.5z" />
+    </svg>
+  );
+}
+
+function StarIcon({ filled, size = 14 }: { filled?: boolean; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24"
+      fill={filled ? "currentColor" : "none"}
+      stroke="currentColor" strokeWidth="1.75"
+      strokeLinecap="round" strokeLinejoin="round"
+      aria-hidden="true">
+      <path d="M11.48 3.499a.562.562 0 0 1 1.04 0l2.125 5.111a.563.563 0 0 0 .475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 0 0-.182.557l1.285 5.385a.562.562 0 0 1-.84.61l-4.725-2.885a.562.562 0 0 0-.586 0L6.982 20.54a.562.562 0 0 1-.84-.61l1.285-5.386a.562.562 0 0 0-.182-.557l-4.204-3.602a.562.562 0 0 1 .321-.988l5.518-.442a.563.563 0 0 0 .475-.345L11.48 3.5Z" />
     </svg>
   );
 }
@@ -161,10 +174,11 @@ export default function Home() {
   const [dataSourcesOpen, setDataSourcesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [claudeModel, setClaudeModel] = useState("claude-sonnet-5-5");
-  const [view, setView] = useState<"chat" | "history">("chat");
+  const [view, setView] = useState<"chat" | "history" | "saved">("chat");
   const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>([]);
   const [selectedEntry, setSelectedEntry] = useState<HistoryEntry | null>(null);
   const [historySearch, setHistorySearch] = useState("");
+  const [savedSearch, setSavedSearch] = useState("");
   const [clearConfirming, setClearConfirming] = useState(false);
   const [copiedHistoryKey, setCopiedHistoryKey] = useState<string | null>(null);
 
@@ -377,9 +391,17 @@ export default function Home() {
     if (selectedEntry?.id === id) setSelectedEntry(null);
   }
 
+  function handleToggleStar(id: string) {
+    const updated = toggleHistoryStar(id);
+    setHistoryEntries(updated);
+    if (selectedEntry?.id === id) {
+      setSelectedEntry(updated.find((e) => e.id === id) ?? null);
+    }
+  }
+
   function handleClearAll() {
     clearHistoryEntries();
-    setHistoryEntries([]);
+    setHistoryEntries((prev) => prev.filter((e) => e.starred));
     setSelectedEntry(null);
     setClearConfirming(false);
   }
@@ -405,11 +427,19 @@ export default function Home() {
   const showClaude = mode === "claude" || mode === "compare" || mode === "collaborate";
   const showChatgpt = mode === "chatgpt" || mode === "compare" || mode === "collaborate";
   const isSideBySide = mode === "compare" || mode === "collaborate";
-  const filteredEntries = historySearch.trim()
-    ? historyEntries.filter((e) =>
-        e.prompt.toLowerCase().includes(historySearch.toLowerCase())
-      )
+  const historyFiltered = historySearch.trim()
+    ? historyEntries.filter((e) => e.prompt.toLowerCase().includes(historySearch.toLowerCase()))
     : historyEntries;
+
+  const savedEntries = historyEntries.filter((e) => e.starred);
+  const savedFiltered = savedSearch.trim()
+    ? savedEntries.filter((e) => e.prompt.toLowerCase().includes(savedSearch.toLowerCase()))
+    : savedEntries;
+
+  const savedCount = savedEntries.length;
+  const unstarredCount = historyEntries.length - savedCount;
+  const activeEntries = view === "saved" ? savedFiltered : historyFiltered;
+  const activeSearch = view === "saved" ? savedSearch : historySearch;
 
   return (
     <div className="dashboard">
@@ -448,9 +478,15 @@ export default function Home() {
             <NavIcon d="M2.25 12.75V12A2.25 2.25 0 0 1 4.5 9.75h15A2.25 2.25 0 0 1 21.75 12v.75m-8.69-6.44-2.12-2.12a1.5 1.5 0 0 0-1.061-.44H4.5A2.25 2.25 0 0 0 2.25 6v12a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9a2.25 2.25 0 0 0-2.25-2.25h-5.379a1.5 1.5 0 0 1-1.06-.44Z" />
             Projects
           </div>
-          <div className="nav-item" role="menuitem">
+          <div
+            className={`nav-item${view === "saved" ? " active" : ""}`}
+            role="menuitem"
+            aria-current={view === "saved" ? "page" : undefined}
+            onClick={() => { setView("saved"); setSelectedEntry(null); }}
+          >
             <NavIcon d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0 1 11.186 0Z" />
             Saved
+            {savedCount > 0 && <span className="nav-badge">{savedCount}</span>}
           </div>
           <div
             className={`nav-item${view === "history" ? " active" : ""}`}
@@ -564,14 +600,14 @@ export default function Home() {
       <div className="main-content">
         <header className="topbar">
           <div>
-            <div className="topbar-title">{view === "history" ? "History" : "Ask, Compare, or Collaborate"}</div>
-            <div className="topbar-sub">{view === "history" ? "Past prompts and responses" : "Route your prompt to the right AI — or all of them"}</div>
+            <div className="topbar-title">{view === "history" ? "History" : view === "saved" ? "Saved" : "Ask, Compare, or Collaborate"}</div>
+            <div className="topbar-sub">{view === "history" ? "Past prompts and responses" : view === "saved" ? "Your starred entries" : "Route your prompt to the right AI — or all of them"}</div>
           </div>
           <div className="avatar" title="Travis R.">TR</div>
         </header>
 
         <div className="content-scroll">
-          {view === "history" ? (
+          {(view === "history" || view === "saved") ? (
 
             /* ── History View ── */
             <div className="hist-view">
@@ -582,12 +618,15 @@ export default function Home() {
                       className="hist-search"
                       type="search"
                       placeholder="Search prompts…"
-                      value={historySearch}
-                      onChange={(e) => { setHistorySearch(e.target.value); setClearConfirming(false); }}
+                      value={activeSearch}
+                      onChange={(e) => {
+                        if (view === "saved") setSavedSearch(e.target.value);
+                        else { setHistorySearch(e.target.value); setClearConfirming(false); }
+                      }}
                     />
-                    {clearConfirming ? (
+                    {view === "history" && (clearConfirming ? (
                       <div className="hist-clear-confirm">
-                        <span>Delete all {historyEntries.length} entr{historyEntries.length === 1 ? "y" : "ies"}?</span>
+                        <span>Delete {unstarredCount} unstarred entr{unstarredCount === 1 ? "y" : "ies"}?</span>
                         <button className="hist-confirm-yes" onClick={handleClearAll}>Yes, clear</button>
                         <button className="hist-confirm-cancel" onClick={() => setClearConfirming(false)}>Cancel</button>
                       </div>
@@ -595,26 +634,34 @@ export default function Home() {
                       <button
                         className="hist-clear-btn"
                         onClick={() => setClearConfirming(true)}
-                        disabled={historyEntries.length === 0}
+                        disabled={unstarredCount === 0}
                       >
                         Clear All
                       </button>
-                    )}
+                    ))}
                   </div>
 
-                  {filteredEntries.length === 0 ? (
+                  {activeEntries.length === 0 ? (
                     <div className="hist-empty">
-                      {historySearch
-                        ? "No results match your search."
-                        : "No history yet — ask something to get started."}
+                      {view === "saved"
+                        ? (activeSearch ? "No results match your search." : "No saved items yet — star an entry in History to keep it here.")
+                        : (activeSearch ? "No results match your search." : "No history yet — ask something to get started.")}
                     </div>
                   ) : (
                     <div className="hist-list">
-                      {filteredEntries.map((entry) => (
+                      {activeEntries.map((entry) => (
                         <div key={entry.id} className="hist-entry" onClick={() => setSelectedEntry(entry)}>
                           <div className="hist-entry-top">
                             <span className={`hist-mode-badge hist-mode-${entry.mode}`}>{modeLabel(entry.mode)}</span>
                             <span className="hist-entry-time">{formatTimestamp(entry.timestamp)}</span>
+                            <button
+                              className={`hist-star-btn${entry.starred ? " starred" : ""}`}
+                              title={entry.starred ? "Remove from Saved" : "Add to Saved"}
+                              aria-label={entry.starred ? "Remove from Saved" : "Add to Saved"}
+                              onClick={(e) => { e.stopPropagation(); handleToggleStar(entry.id); }}
+                            >
+                              <StarIcon filled={entry.starred} size={13} />
+                            </button>
                           </div>
                           <div className="hist-entry-prompt">{entry.prompt}</div>
                         </div>
@@ -632,9 +679,18 @@ export default function Home() {
                       </svg>
                       Back
                     </button>
-                    <button className="hist-delete-btn" onClick={() => handleDeleteEntry(selectedEntry.id)}>
-                      Delete entry
-                    </button>
+                    <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                      <button
+                        className={`hist-star-detail${selectedEntry.starred ? " starred" : ""}`}
+                        onClick={() => handleToggleStar(selectedEntry.id)}
+                      >
+                        <StarIcon filled={selectedEntry.starred} size={13} />
+                        {selectedEntry.starred ? "Saved" : "Save"}
+                      </button>
+                      <button className="hist-delete-btn" onClick={() => handleDeleteEntry(selectedEntry.id)}>
+                        Delete entry
+                      </button>
+                    </div>
                   </div>
 
                   <div className="hist-detail-meta">

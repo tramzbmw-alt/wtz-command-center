@@ -1248,3 +1248,62 @@ body {
 }
 .hist-response-body strong { color: var(--fg-primary); font-weight: 650; }
 .hist-response-body em { color: var(--fg-secondary); }
+
+/* Star toggle — list row */
+.hist-star-btn {
+  background: none;
+  border: none;
+  padding: 2px 3px;
+  cursor: pointer;
+  color: var(--fg-muted);
+  display: flex;
+  align-items: center;
+  border-radius: 4px;
+  transition: color 0.12s;
+  flex-shrink: 0;
+  line-height: 1;
+}
+.hist-star-btn:hover { color: #f59e0b; }
+.hist-star-btn.starred { color: #f59e0b; }
+
+/* Star toggle — detail header */
+.hist-star-detail {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--fg-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 7px 13px;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.hist-star-detail:hover {
+  background: rgba(245, 158, 11, 0.08);
+  border-color: rgba(245, 158, 11, 0.3);
+  color: #f59e0b;
+}
+.hist-star-detail.starred {
+  background: rgba(245, 158, 11, 0.1);
+  border-color: rgba(245, 158, 11, 0.35);
+  color: #f59e0b;
+}
+
+/* Count badge in sidebar */
+.nav-badge {
+  margin-left: auto;
+  background: rgba(192, 132, 252, 0.15);
+  color: #c084fc;
+  border: 1px solid rgba(192, 132, 252, 0.25);
+  border-radius: 10px;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  min-width: 18px;
+  text-align: center;
+  flex-shrink: 0;
+  line-height: 1.6;
+}
