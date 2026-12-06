@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
     },
     body: JSON.stringify({
       model: ALLOWED_CLAUDE_MODELS.includes(model) ? model : CLAUDE_DEFAULT_MODEL,
-      max_tokens: 1024,
+      max_tokens: 4096,
       system: finalSystem,
       messages: [{ role: "user", content: prompt }],
     }),
@@ -60,5 +60,9 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  return NextResponse.json({ text, usage: data.usage });
+  const finalText = data.stop_reason === "max_tokens"
+    ? text + "\n\n[Response reached the length limit]"
+    : text;
+
+  return NextResponse.json({ text: finalText, usage: data.usage });
 }

@@ -34,7 +34,7 @@ ${chatgptResponse}`;
     },
     body: JSON.stringify({
       model: ALLOWED_CLAUDE_MODELS.includes(model) ? model : CLAUDE_DEFAULT_MODEL,
-      max_tokens: 1500,
+      max_tokens: 4096,
       system: WTZ_SYNTHESIS_PROMPT,
       messages: [{ role: "user", content: userMessage }],
     }),
@@ -66,6 +66,10 @@ ${chatgptResponse}`;
       takeaways = [];
     }
     synthesis = text.replace(/<takeaways>[\s\S]*?<\/takeaways>/, "").trim();
+  }
+
+  if (data.stop_reason === "max_tokens") {
+    synthesis = synthesis + "\n\n[Response reached the length limit]";
   }
 
   return NextResponse.json({ synthesis, takeaways });
