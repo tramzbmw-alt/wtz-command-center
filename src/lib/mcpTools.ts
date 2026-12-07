@@ -72,6 +72,33 @@ const TOOL_MAP: Array<{
   },
 ];
 
+function wrapRevenueSection(text: string): string {
+  try {
+    const jsonStart = text.lastIndexOf("{");
+    if (jsonStart === -1) return text;
+    const data = JSON.parse(text.slice(jsonStart));
+    const { source, month, total_expected, total_paid, total_outstanding } = data;
+    if (!source || !month) return text;
+
+    const fmt = (n: number) => "$" + Number(n).toLocaleString("en-US");
+    let annotation: string;
+    if (source === "live_ledger") {
+      annotation =
+        `[Revenue 2 — live ledger for ${month}. ` +
+        `This data is live-computed from revenue_ledger — it is NOT a projection or manual estimate. ` +
+        `Expected: ${fmt(total_expected)}, Paid: ${fmt(total_paid)}, Outstanding: ${fmt(total_outstanding)}]`;
+    } else {
+      annotation =
+        `[Revenue 2 — manual summary for ${month}. ` +
+        `This is a historical record from revenue_monthly_summary. ` +
+        `Expected: ${fmt(total_expected)}, Paid: ${fmt(total_paid)}, Outstanding: ${fmt(total_outstanding)}]`;
+    }
+    return `${annotation}\n\n${text}`;
+  } catch {
+    return text;
+  }
+}
+
 export async function fetchMcpContext(prompt: string): Promise<string> {
   if (!process.env.MCP_SERVER_URL || !process.env.WTZ_MCP_TOKEN) return "";
 
@@ -90,23 +117,29 @@ export async function fetchMcpContext(prompt: string): Promise<string> {
         .map((c) => c.text ?? "")
         .join("\n")
         .trim();
-      return { label, text };
+      return { label, tool, text };
     })
   );
 
   const selahSections = results
     .filter(
-      (r, i): r is PromiseFulfilledResult<{ label: string; text: string }> =>
+      (r, i): r is PromiseFulfilledResult<{ label: string; tool: string; text: string }> =>
         r.status === "fulfilled" && !!r.value.text && toCall[i].project === "selah"
     )
     .map(({ value }) => `### ${value.label}\n${value.text}`);
 
   const wtzSections = results
     .filter(
-      (r, i): r is PromiseFulfilledResult<{ label: string; text: string }> =>
+      (r, i): r is PromiseFulfilledResult<{ label: string; tool: string; text: string }> =>
         r.status === "fulfilled" && !!r.value.text && toCall[i].project === "weetramz"
     )
-    .map(({ value }) => `### ${value.label}\n${value.text}`);
+    .map(({ value }) => {
+      const body =
+        value.tool === "weetramz_get_monthly_revenue"
+          ? wrapRevenueSection(value.text)
+          : value.text;
+      return `### ${value.label}\n${body}`;
+    });
 
   const parts: string[] = [];
   if (selahSections.length > 0) parts.push(`## Live Data from Selah House\n\n${selahSections.join("\n\n")}`);
