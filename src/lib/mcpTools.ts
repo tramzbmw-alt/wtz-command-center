@@ -72,6 +72,31 @@ const TOOL_MAP: Array<{
   },
 ];
 
+function currentEasternYearMonth(): { year: number; month: number } {
+  const now = new Date();
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    year: "numeric",
+    month: "numeric",
+  });
+  const parts = fmt.formatToParts(now);
+  const year = parseInt(parts.find((p) => p.type === "year")!.value, 10);
+  const month = parseInt(parts.find((p) => p.type === "month")!.value, 10);
+  return { year, month };
+}
+
+const PROMPT_MONTH_MAP: Record<string, number> = {
+  january: 1, february: 2, march: 3, april: 4, may: 5, june: 6,
+  july: 7, august: 8, september: 9, october: 10, november: 11, december: 12,
+};
+
+function promptMonth(lower: string): number | undefined {
+  for (const [name, num] of Object.entries(PROMPT_MONTH_MAP)) {
+    if (lower.includes(name)) return num;
+  }
+  return undefined;
+}
+
 function wrapRevenueSection(text: string): string {
   try {
     const jsonStart = text.lastIndexOf("{");
@@ -109,9 +134,16 @@ export async function fetchMcpContext(prompt: string): Promise<string> {
 
   if (toCall.length === 0) return "";
 
+  const { year: etYear, month: etMonth } = currentEasternYearMonth();
+  const mentionedMonth = promptMonth(lower);
+
   const results = await Promise.allSettled(
     toCall.map(async ({ tool, label, args }) => {
-      const result = await callTool(tool, args ?? {});
+      let callArgs: Record<string, unknown> = args ?? {};
+      if (tool === "weetramz_get_monthly_revenue") {
+        callArgs = { year: etYear, month: mentionedMonth ?? etMonth };
+      }
+      const result = await callTool(tool, callArgs);
       const text = result.content
         ?.filter((c) => c.type === "text")
         .map((c) => c.text ?? "")

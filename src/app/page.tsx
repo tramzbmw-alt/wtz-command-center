@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { CLAUDE_MODELS, CLAUDE_DEFAULT_MODEL, ALLOWED_CLAUDE_MODELS } from "@/lib/models";
 import {
   type HistoryEntry,
@@ -95,42 +97,21 @@ const IDLE: ResponseState = { status: "idle" };
 const COLLAB_IDLE: CollaborateState = { status: "idle" };
 
 
-function applyInline(s: string): string {
-  return s
-    .replace(/\*\*([\s\S]+?)\*\*/g, "<strong>$1</strong>")
-    .replace(/\*([^*\n]+?)\*/g, "<em>$1</em>")
-    .replace(/`([^`\n]+?)`/g, "<code>$1</code>");
-}
-
-function renderMarkdown(text: string): string {
-  const escaped = text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-  const lines = escaped.split("\n");
-  const out: string[] = [];
-  let inList = false;
-  for (const line of lines) {
-    if (line.startsWith("### ")) {
-      if (inList) { out.push("</ul>"); inList = false; }
-      out.push(`<h4>${applyInline(line.slice(4))}</h4>`);
-    } else if (line.startsWith("## ")) {
-      if (inList) { out.push("</ul>"); inList = false; }
-      out.push(`<h3>${applyInline(line.slice(3))}</h3>`);
-    } else if (line.startsWith("- ")) {
-      if (!inList) { out.push("<ul>"); inList = true; }
-      out.push(`<li>${applyInline(line.slice(2))}</li>`);
-    } else if (line === "") {
-      if (inList) { out.push("</ul>"); inList = false; }
-      out.push("<br>");
-    } else {
-      if (inList) { out.push("</ul>"); inList = false; }
-      out.push(applyInline(line) + "<br>");
-    }
-  }
-  if (inList) out.push("</ul>");
-  const html = out.join("");
-  return html.endsWith("<br>") ? html.slice(0, -4) : html;
+function MarkdownBody({ children }: { children: string }) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm]}
+      components={{
+        a: ({ href, children: linkChildren }) => (
+          <a href={href} target="_blank" rel="noopener noreferrer">
+            {linkChildren}
+          </a>
+        ),
+      }}
+    >
+      {children}
+    </ReactMarkdown>
+  );
 }
 
 function cardBodyClass(r: ResponseState) {
@@ -750,7 +731,7 @@ export default function Home() {
                           {copiedHistoryKey === selectedEntry.id + "-claude" ? "Copied!" : "Copy"}
                         </button>
                       </div>
-                      <div className="hist-response-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(selectedEntry.claudeText) }} />
+                      <div className="hist-response-body"><MarkdownBody>{selectedEntry.claudeText}</MarkdownBody></div>
                     </div>
                   )}
 
@@ -763,7 +744,7 @@ export default function Home() {
                           {copiedHistoryKey === selectedEntry.id + "-chatgpt" ? "Copied!" : "Copy"}
                         </button>
                       </div>
-                      <div className="hist-response-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(selectedEntry.chatgptText) }} />
+                      <div className="hist-response-body"><MarkdownBody>{selectedEntry.chatgptText}</MarkdownBody></div>
                     </div>
                   )}
 
@@ -776,7 +757,7 @@ export default function Home() {
                           {copiedHistoryKey === selectedEntry.id + "-collab" ? "Copied!" : "Copy"}
                         </button>
                       </div>
-                      <div className="hist-response-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(selectedEntry.collaborateSynthesis) }} />
+                      <div className="hist-response-body"><MarkdownBody>{selectedEntry.collaborateSynthesis}</MarkdownBody></div>
                     </div>
                   )}
                 </div>
@@ -879,14 +860,11 @@ export default function Home() {
                       <button className="icon-btn" title="Expand"><ExpandIcon /></button>
                     </div>
                   </div>
-                  <div
-                    id="claude-body"
-                    className={cardBodyClass(claudeRes)}
-                    {...(claudeRes.status === "done"
-                      ? { dangerouslySetInnerHTML: { __html: renderMarkdown(claudeRes.text) } }
-                      : { children: cardBodyText(claudeRes, mode === "wtz-data" ? "Ask a question — Claude will call your live WTz data tools to answer." : "Your Claude response will appear here.") }
-                    )}
-                  />
+                  <div id="claude-body" className={cardBodyClass(claudeRes)}>
+                    {claudeRes.status === "done"
+                      ? <MarkdownBody>{claudeRes.text}</MarkdownBody>
+                      : cardBodyText(claudeRes, mode === "wtz-data" ? "Ask a question — Claude will call your live WTz data tools to answer." : "Your Claude response will appear here.")}
+                  </div>
                   {mode === "wtz-data" && claudeRes.status === "done" && wtzDataToolCalls.length > 0 && (
                     <div className="tool-attribution">
                       {wtzDataToolCalls.map((tc, i) => (
@@ -929,14 +907,11 @@ export default function Home() {
                       <button className="icon-btn" title="Expand"><ExpandIcon /></button>
                     </div>
                   </div>
-                  <div
-                    id="chatgpt-body"
-                    className={cardBodyClass(chatgptRes)}
-                    {...(chatgptRes.status === "done"
-                      ? { dangerouslySetInnerHTML: { __html: renderMarkdown(chatgptRes.text) } }
-                      : { children: cardBodyText(chatgptRes, "Your ChatGPT response will appear here.") }
-                    )}
-                  />
+                  <div id="chatgpt-body" className={cardBodyClass(chatgptRes)}>
+                    {chatgptRes.status === "done"
+                      ? <MarkdownBody>{chatgptRes.text}</MarkdownBody>
+                      : cardBodyText(chatgptRes, "Your ChatGPT response will appear here.")}
+                  </div>
                   <div className="response-footer">
                     <span className="token-count">{tokenLabel(chatgptRes)}</span>
                     <button className="btn-copy"
@@ -976,10 +951,9 @@ export default function Home() {
                   <div className="collab-body loading">Synthesizing responses…</div>
                 ) : (
                   <>
-                    <div
-                      className="collab-body"
-                      dangerouslySetInnerHTML={{ __html: renderMarkdown(collaborateRes.synthesis) }}
-                    />
+                    <div className="collab-body">
+                      <MarkdownBody>{collaborateRes.synthesis}</MarkdownBody>
+                    </div>
                     {collaborateRes.takeaways.length > 0 && (
                       <div className="collab-takeaways-section">
                         <div className="collab-takeaways-label">Key Takeaways</div>
