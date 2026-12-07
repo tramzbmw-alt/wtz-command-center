@@ -96,6 +96,52 @@ type CollaborateState =
 const IDLE: ResponseState = { status: "idle" };
 const COLLAB_IDLE: CollaborateState = { status: "idle" };
 
+// ── Complex revenue routing ───────────────────────────────────────────────────
+// When these patterns are detected the ask is routed through WTz Data (live MCP
+// tools) even if the selected mode is Claude Only, so multi-month / trend /
+// outstanding-balance queries always get live data instead of a single injected month.
+
+const ROUTE_MONTH_NAMES = [
+  "january","february","march","april","may","june",
+  "july","august","september","october","november","december",
+];
+
+function isComplexRevenueQuestion(prompt: string): boolean {
+  const lower = prompt.toLowerCase();
+
+  // Outstanding-balance patterns don't need a revenue keyword gate
+  if ([
+    "who owes","customers owe","unpaid customers","overdue customers",
+    "hasn't paid","haven't paid","has not paid","have not paid",
+    "outstanding balance","outstanding customers","delinquent",
+  ].some((p) => lower.includes(p))) return true;
+
+  // Everything else requires a revenue-adjacent keyword first
+  const hasRevenue = [
+    "revenue","earnings","income","made","make","paid","owe","owes",
+    "outstanding","unpaid","overdue","billing","receivable",
+  ].some((k) => lower.includes(k));
+  if (!hasRevenue) return false;
+
+  // Two or more month names → multi-month query
+  if (ROUTE_MONTH_NAMES.filter((m) => lower.includes(m)).length >= 2) return true;
+
+  // Revenue-gated complex patterns
+  return [
+    "first quarter","second quarter","third quarter","fourth quarter",
+    "q1","q2","q3","q4",
+    "year to date","ytd","full year","all year","annual",
+    "last year","last quarter","this year",
+    "compare","versus","vs ",
+    "year over year","yoy","month over month",
+    "trend","over time","how has","grown","growing","declined","declining",
+    "changed","increased","decreased",
+    "last 3 months","last three months","last 6 months","last six months",
+    "past few months","last few months","recent months","last several months",
+    "last couple",
+  ].some((p) => lower.includes(p));
+}
+
 
 function MarkdownBody({ children }: { children: string }) {
   return (
@@ -189,6 +235,7 @@ export default function Home() {
   const [chatgptRes, setChatgptRes] = useState<ResponseState>(IDLE);
   const [collaborateRes, setCollaborateRes] = useState<CollaborateState>(COLLAB_IDLE);
   const [wtzDataToolCalls, setWtzDataToolCalls] = useState<Array<{ name: string; source: string | null }>>([]);
+  const [autoRoutedToWtzData, setAutoRoutedToWtzData] = useState(false);
   const [copiedClaude, setCopiedClaude] = useState(false);
   const [copiedChatgpt, setCopiedChatgpt] = useState(false);
 
@@ -204,6 +251,7 @@ export default function Home() {
     setChatgptRes(IDLE);
     setCollaborateRes(COLLAB_IDLE);
     setWtzDataToolCalls([]);
+    setAutoRoutedToWtzData(false);
   }
 
   async function fetchClaude(p: string): Promise<ResponseState> {
@@ -305,9 +353,11 @@ export default function Home() {
   async function handleAsk() {
     if (!prompt.trim() || isLoading) return;
 
+    setAutoRoutedToWtzData(false);
+    setWtzDataToolCalls([]);
+
     if (mode === "wtz-data") {
       setClaudeRes({ status: "loading" });
-      setWtzDataToolCalls([]);
       const { result, toolCalls } = await fetchWtzData(prompt);
       setClaudeRes(result);
       setWtzDataToolCalls(toolCalls);
@@ -317,11 +367,22 @@ export default function Home() {
       }
     } else if (mode === "claude") {
       setClaudeRes({ status: "loading" });
-      const result = await fetchClaude(prompt);
-      setClaudeRes(result);
-      if (result.status === "done") {
-        const entry = addHistoryEntry({ mode, prompt, model: claudeModel, claudeText: result.text });
-        setHistoryEntries((prev) => [entry, ...prev].slice(0, 200));
+      if (isComplexRevenueQuestion(prompt)) {
+        setAutoRoutedToWtzData(true);
+        const { result, toolCalls } = await fetchWtzData(prompt);
+        setClaudeRes(result);
+        setWtzDataToolCalls(toolCalls);
+        if (result.status === "done") {
+          const entry = addHistoryEntry({ mode, prompt, model: claudeModel, claudeText: result.text });
+          setHistoryEntries((prev) => [entry, ...prev].slice(0, 200));
+        }
+      } else {
+        const result = await fetchClaude(prompt);
+        setClaudeRes(result);
+        if (result.status === "done") {
+          const entry = addHistoryEntry({ mode, prompt, model: claudeModel, claudeText: result.text });
+          setHistoryEntries((prev) => [entry, ...prev].slice(0, 200));
+        }
       }
     } else if (mode === "chatgpt") {
       setChatgptRes({ status: "loading" });
@@ -860,12 +921,20 @@ export default function Home() {
                       <button className="icon-btn" title="Expand"><ExpandIcon /></button>
                     </div>
                   </div>
+                  {autoRoutedToWtzData && claudeRes.status === "done" && (
+                    <div className="auto-route-label">
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M20.25 6.375c0 2.278-3.694 4.125-8.25 4.125S3.75 8.653 3.75 6.375m16.5 0c0-2.278-3.694-4.125-8.25-4.125S3.75 4.097 3.75 6.375m16.5 0v11.25c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125V6.375m16.5 2.625c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125m16.5 5.625c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125" />
+                      </svg>
+                      Answered with WTz Data
+                    </div>
+                  )}
                   <div id="claude-body" className={cardBodyClass(claudeRes)}>
                     {claudeRes.status === "done"
                       ? <MarkdownBody>{claudeRes.text}</MarkdownBody>
                       : cardBodyText(claudeRes, mode === "wtz-data" ? "Ask a question — Claude will call your live WTz data tools to answer." : "Your Claude response will appear here.")}
                   </div>
-                  {mode === "wtz-data" && claudeRes.status === "done" && wtzDataToolCalls.length > 0 && (
+                  {(mode === "wtz-data" || autoRoutedToWtzData) && claudeRes.status === "done" && wtzDataToolCalls.length > 0 && (
                     <div className="tool-attribution">
                       {wtzDataToolCalls.map((tc, i) => (
                         <div key={i} className="tool-attr-item">
