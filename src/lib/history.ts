@@ -4,7 +4,7 @@ const MAX_ENTRIES = 200;
 export interface HistoryEntry {
   id: string;
   timestamp: number;
-  mode: "claude" | "chatgpt" | "compare" | "collaborate";
+  mode: "claude" | "chatgpt" | "compare" | "collaborate" | "wtz-data";
   prompt: string;
   model: string;
   starred?: boolean;

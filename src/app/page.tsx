@@ -77,7 +77,7 @@ function StarIcon({ filled, size = 14 }: { filled?: boolean; size?: number }) {
   );
 }
 
-type Mode = "claude" | "chatgpt" | "compare" | "collaborate";
+type Mode = "claude" | "chatgpt" | "compare" | "collaborate" | "wtz-data";
 type McpStatus = "loading" | "ok" | "degraded" | "down";
 type ProjectHealth = { name: string; status: "ok" | "error" };
 
@@ -207,6 +207,7 @@ export default function Home() {
   const [claudeRes, setClaudeRes] = useState<ResponseState>(IDLE);
   const [chatgptRes, setChatgptRes] = useState<ResponseState>(IDLE);
   const [collaborateRes, setCollaborateRes] = useState<CollaborateState>(COLLAB_IDLE);
+  const [wtzDataToolCalls, setWtzDataToolCalls] = useState<Array<{ name: string; source: string | null }>>([]);
   const [copiedClaude, setCopiedClaude] = useState(false);
   const [copiedChatgpt, setCopiedChatgpt] = useState(false);
 
@@ -221,6 +222,7 @@ export default function Home() {
     setClaudeRes(IDLE);
     setChatgptRes(IDLE);
     setCollaborateRes(COLLAB_IDLE);
+    setWtzDataToolCalls([]);
   }
 
   async function fetchClaude(p: string): Promise<ResponseState> {
@@ -292,10 +294,47 @@ export default function Home() {
     }
   }
 
+  async function fetchWtzData(p: string): Promise<{ result: ResponseState; toolCalls: Array<{ name: string; source: string | null }> }> {
+    try {
+      const res = await fetch("/api/wtz-data", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: p, model: claudeModel }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+      if (data.error) throw new Error(data.error);
+      return {
+        result: {
+          status: "done",
+          text: data.text ?? "",
+          inputTokens: data.usage?.input_tokens ?? 0,
+          outputTokens: data.usage?.output_tokens ?? 0,
+        },
+        toolCalls: data.toolCalls ?? [],
+      };
+    } catch (e) {
+      return {
+        result: { status: "done", text: `Error: ${(e as Error).message}`, inputTokens: 0, outputTokens: 0 },
+        toolCalls: [],
+      };
+    }
+  }
+
   async function handleAsk() {
     if (!prompt.trim() || isLoading) return;
 
-    if (mode === "claude") {
+    if (mode === "wtz-data") {
+      setClaudeRes({ status: "loading" });
+      setWtzDataToolCalls([]);
+      const { result, toolCalls } = await fetchWtzData(prompt);
+      setClaudeRes(result);
+      setWtzDataToolCalls(toolCalls);
+      if (result.status === "done") {
+        const entry = addHistoryEntry({ mode, prompt, model: claudeModel, claudeText: result.text });
+        setHistoryEntries((prev) => [entry, ...prev].slice(0, 200));
+      }
+    } else if (mode === "claude") {
       setClaudeRes({ status: "loading" });
       const result = await fetchClaude(prompt);
       setClaudeRes(result);
@@ -382,6 +421,7 @@ export default function Home() {
     if (m === "claude") return "Claude";
     if (m === "chatgpt") return "ChatGPT";
     if (m === "compare") return "Compare";
+    if (m === "wtz-data") return "WTz Data";
     return "Collaborate";
   }
 
@@ -413,6 +453,7 @@ export default function Home() {
   }
 
   const btnText = (() => {
+    if (mode === "wtz-data") return isLoading ? "Fetching Data…" : "Ask WTz Data";
     if (mode === "collaborate") {
       if (claudeRes.status === "loading" || chatgptRes.status === "loading") return "Asking Both…";
       if (collaborateRes.status === "loading") return "Synthesizing…";
@@ -424,7 +465,7 @@ export default function Home() {
     return "Ask Both";
   })();
 
-  const showClaude = mode === "claude" || mode === "compare" || mode === "collaborate";
+  const showClaude = mode === "claude" || mode === "compare" || mode === "collaborate" || mode === "wtz-data";
   const showChatgpt = mode === "chatgpt" || mode === "compare" || mode === "collaborate";
   const isSideBySide = mode === "compare" || mode === "collaborate";
   const historyFiltered = historySearch.trim()
@@ -785,6 +826,14 @@ export default function Home() {
                 Claude Only
               </button>
               <button
+                className={`mode-pill${mode === "wtz-data" ? " active" : ""}`}
+                onClick={() => switchMode("wtz-data")}
+                style={mode === "wtz-data" ? { background: "#14b8a6", borderColor: "#14b8a6" } : undefined}
+              >
+                <PillIcon d="M20.25 6.375c0 2.278-3.694 4.125-8.25 4.125S3.75 8.653 3.75 6.375m16.5 0c0-2.278-3.694-4.125-8.25-4.125S3.75 4.097 3.75 6.375m16.5 0v11.25c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125V6.375m16.5 2.625c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125m16.5 5.625c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125" />
+                WTz Data
+              </button>
+              <button
                 className={`mode-pill${mode === "collaborate" ? " active" : ""}`}
                 onClick={() => switchMode("collaborate")}
               >
@@ -810,10 +859,16 @@ export default function Home() {
                 <div className="response-card">
                   <div className="response-card-header">
                     <div className="response-card-left">
-                      <div className="response-badge claude">C</div>
+                      <div className="response-badge claude" style={mode === "wtz-data" ? { background: "#14b8a6" } : undefined}>
+                        {mode === "wtz-data" ? "D" : "C"}
+                      </div>
                       <div>
-                        <div className="response-model-name">Claude</div>
-                        <div className="response-model-version">{(CLAUDE_MODELS.find(m => m.value === claudeModel)?.label ?? claudeModel) + " · Anthropic"}</div>
+                        <div className="response-model-name">{mode === "wtz-data" ? "WTz Data" : "Claude"}</div>
+                        <div className="response-model-version">
+                          {mode === "wtz-data"
+                            ? (CLAUDE_MODELS.find(m => m.value === claudeModel)?.label ?? claudeModel) + " · Live MCP Tools"
+                            : (CLAUDE_MODELS.find(m => m.value === claudeModel)?.label ?? claudeModel) + " · Anthropic"}
+                        </div>
                       </div>
                     </div>
                     <div className="response-card-actions">
@@ -829,9 +884,22 @@ export default function Home() {
                     className={cardBodyClass(claudeRes)}
                     {...(claudeRes.status === "done"
                       ? { dangerouslySetInnerHTML: { __html: renderMarkdown(claudeRes.text) } }
-                      : { children: cardBodyText(claudeRes, "Your Claude response will appear here.") }
+                      : { children: cardBodyText(claudeRes, mode === "wtz-data" ? "Ask a question — Claude will call your live WTz data tools to answer." : "Your Claude response will appear here.") }
                     )}
                   />
+                  {mode === "wtz-data" && claudeRes.status === "done" && wtzDataToolCalls.length > 0 && (
+                    <div className="tool-attribution">
+                      {wtzDataToolCalls.map((tc, i) => (
+                        <div key={i} className="tool-attr-item">
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M20.25 6.375c0 2.278-3.694 4.125-8.25 4.125S3.75 8.653 3.75 6.375m16.5 0c0-2.278-3.694-4.125-8.25-4.125S3.75 4.097 3.75 6.375m16.5 0v11.25c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125V6.375m16.5 2.625c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125m16.5 5.625c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125" />
+                          </svg>
+                          <span className="tool-attr-name">{tc.name.replace(/_/g, " ")}</span>
+                          {tc.source && <span className="tool-attr-source">{tc.source.replace(/_/g, " ")}</span>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   <div className="response-footer">
                     <span className="token-count">{tokenLabel(claudeRes)}</span>
                     <button className="btn-copy"

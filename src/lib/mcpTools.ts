@@ -66,7 +66,7 @@ const TOOL_MAP: Array<{
   },
   {
     keywords: ["revenue", "how much did we make", "how much have we made", "earnings", "income", "what did we make", "total revenue", "monthly revenue", "january revenue", "february revenue", "march revenue", "april revenue", "may revenue", "june revenue", "july revenue", "august revenue", "september revenue", "october revenue", "november revenue", "december revenue", "first quarter", "second quarter", "third quarter", "fourth quarter", "q1", "q2", "q3", "q4", "year to date", "ytd"],
-    tool: "wtz_get_revenue",
+    tool: "weetramz_get_monthly_revenue",
     label: "WeeTramz Revenue",
     project: "weetramz",
   },
